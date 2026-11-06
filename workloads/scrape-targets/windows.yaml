@@ -1,0 +1,16 @@
+# Windows desktop over WireGuard. When the PC is off this target is simply
+# down: alert rules for Windows use its metrics, never "up", so a shutdown
+# doesn't send an email.
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: ScrapeConfig
+metadata:
+  name: windows
+  namespace: monitoring
+spec:
+  scrapeInterval: 30s
+  staticConfigs:
+    - targets:
+        - 10.10.0.3:9182
+      labels:
+        job: windows
+        instance: desktop

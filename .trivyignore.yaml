@@ -1,0 +1,19 @@
+# Accepted Trivy findings. Each entry says why it can't be fixed.
+misconfigurations:
+  - id: KSV-0006
+    paths: ["workloads/cadvisor/daemonset.yaml"]
+    statement: "cAdvisor needs the Docker socket to see containers and their labels"
+  - id: KSV-0017
+    paths: ["workloads/cadvisor/daemonset.yaml"]
+    statement: "cAdvisor needs privileged mode to read host cgroups"
+  - id: KSV-0121
+    paths: ["workloads/cadvisor/daemonset.yaml"]
+    statement: "cAdvisor reads container stats from /, /sys and /var/lib/docker (read-only mounts)"
+  - id: KSV-0118
+    paths: ["workloads/cadvisor/daemonset.yaml"]
+    statement: "Runs as root by design; privileged access is required (see KSV-0017)"
+  - id: KSV-0014
+    paths:
+      - "workloads/cadvisor/daemonset.yaml"
+      - "workloads/homarr/deployment.yaml"
+    statement: "Both images write to their own filesystem at runtime (cAdvisor runs privileged; Homarr runs as root by design)"

@@ -1,0 +1,103 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: n8n
+  namespace: n8n
+  labels:
+    app: n8n
+spec:
+  replicas: 1
+  # SQLite on a single-node volume: never run two pods at once
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: n8n
+  template:
+    metadata:
+      labels:
+        app: n8n
+    spec:
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        # only fix volume ownership when it's actually wrong, so the
+        # settings file keeps n8n's 0600 permissions across restarts
+        fsGroupChangePolicy: OnRootMismatch
+      containers:
+        - name: n8n
+          image: docker.n8n.io/n8nio/n8n:3.1.0
+          ports:
+            - name: http
+              containerPort: 5678
+          env:
+            # Editor is VPN-only; webhooks use a separate public hostname
+            - name: N8N_HOST
+              value: n8n.home.matthomelab.xyz
+            - name: N8N_EDITOR_BASE_URL
+              value: https://n8n.home.matthomelab.xyz/
+            - name: WEBHOOK_URL
+              value: https://hooks.matthomelab.xyz/
+            - name: N8N_PORT
+              value: "5678"
+            - name: N8N_PROTOCOL
+              value: https
+            # Behind one reverse proxy (Traefik): trust one X-Forwarded-For hop
+            - name: N8N_PROXY_HOPS
+              value: "1"
+            - name: NODE_ENV
+              value: production
+            - name: GENERIC_TIMEZONE
+              value: Europe/Zagreb
+            - name: TZ
+              value: Europe/Zagreb
+            - name: N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS
+              value: "true"
+            # Encrypts saved credentials; must match the key the data was written with
+            - name: N8N_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: n8n-secret
+                  key: N8N_ENCRYPTION_KEY
+          # read-only root filesystem; n8n writes only to its data
+          # volume and /tmp
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: data
+              mountPath: /home/node/.n8n
+            - name: tmp
+              mountPath: /tmp
+            - name: cache
+              mountPath: /home/node/.cache
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 60
+            periodSeconds: 20
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: n8n-data
+        # scratch space, wiped when the pod restarts
+        - name: tmp
+          emptyDir: {}
+        - name: cache
+          emptyDir: {}

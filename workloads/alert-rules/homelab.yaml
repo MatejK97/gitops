@@ -1,0 +1,113 @@
+# Homelab-specific alerts on top of kube-prometheus-stack's built-in rules.
+# Disk space and memory on the VPS are already covered by the built-ins
+# (NodeFilesystem*, NodeMemoryHighUtilization), so they aren't repeated here.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: homelab
+  namespace: monitoring
+spec:
+  groups:
+    - name: host
+      rules:
+        - alert: HostSwapInUse
+          expr: |
+            node_memory_SwapTotal_bytes > 0
+            and (1 - node_memory_SwapFree_bytes / node_memory_SwapTotal_bytes) > 0.25
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "VPS is using {{ $value | humanizePercentage }} of swap"
+            description: "Sustained swap use means RAM is short. Check which container or pod grew."
+        - alert: HostHighCPU
+          expr: |
+            1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) > 0.9
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "VPS CPU above 90% for 15 minutes"
+
+    - name: services
+      rules:
+        # Each service is probed through its real URL: DNS, Traefik, TLS and the app
+        - alert: ServiceDown
+          expr: probe_success{job="blackbox-prometheus-blackbox-exporter"} == 0
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ $labels.target }} is unreachable"
+            description: "Probe of {{ $labels.instance }} has failed for 5 minutes."
+        # Docker services without a URL (Renovate, the Runner) are covered here:
+        # any compose service seen in the last day that is no longer running.
+        # Guarded on cAdvisor being up, so a cAdvisor outage doesn't fire one
+        # alert per container. A deliberately removed service alerts for up to
+        # a day, then resolves by itself.
+        - alert: DockerContainerMissing
+          expr: |
+            (
+              group by (container_label_com_docker_compose_service) (
+                present_over_time(container_last_seen{job="cadvisor", container_label_com_docker_compose_service!=""}[1d])
+              )
+              unless
+              group by (container_label_com_docker_compose_service) (
+                container_last_seen{job="cadvisor"}
+              )
+            )
+            and on () (up{job="cadvisor"} == 1)
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Docker service {{ $labels.container_label_com_docker_compose_service }} is not running"
+
+    # Windows desktop: only resource rules, never "up". When the PC is off there's
+    # no data, and rules without data don't fire, so shutting down sends no email.
+    - name: windows
+      rules:
+        - alert: WindowsDiskFilling
+          expr: |
+            windows_logical_disk_free_bytes{job="windows", volume=~"[A-Z]:"}
+              / windows_logical_disk_size_bytes{job="windows", volume=~"[A-Z]:"} < 0.10
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Windows drive {{ $labels.volume }} has {{ $value | humanizePercentage }} free"
+        - alert: WindowsMemoryLow
+          expr: |
+            windows_memory_physical_free_bytes{job="windows"}
+              / windows_memory_physical_total_bytes{job="windows"} < 0.10
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Windows has {{ $value | humanizePercentage }} of RAM available"
+        - alert: WindowsHighCPU
+          expr: |
+            1 - avg (rate(windows_cpu_time_total{job="windows", mode="idle"}[5m])) > 0.95
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Windows CPU above 95% for 30 minutes"
+
+    - name: backups
+      rules:
+        - alert: BackupTooOld
+          expr: time() - homelab_backup_last_success_timestamp_seconds > 4 * 86400
+          labels:
+            severity: warning
+          annotations:
+            summary: "Last successful backup was {{ $value | humanizeDuration }} ago"
+            description: "Check journalctl -u homelab-backup on the VPS, and that the home VM's rest-server is running."
+        - alert: BackupStatusUnknown
+          expr: absent(homelab_backup_last_success_timestamp_seconds)
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: "No backup status: the backup metric is missing"
+            description: "node-exporter isn't reading the textfile, or the script has never succeeded."

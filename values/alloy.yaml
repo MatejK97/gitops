@@ -1,0 +1,104 @@
+# Grafana Alloy as a log collector on the VPS. Ships three sources to Loki:
+# k3s pod logs, Docker container logs and the systemd journal.
+alloy:
+  configMap:
+    content: |
+      loki.write "default" {
+        endpoint {
+          url = "http://loki.monitoring.svc.cluster.local:3100/loki/api/v1/push"
+        }
+      }
+
+      // k3s pods, read through the Kubernetes API
+      discovery.kubernetes "pods" {
+        role = "pod"
+      }
+      discovery.relabel "pods" {
+        targets = discovery.kubernetes.pods.targets
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          target_label  = "namespace"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_name"]
+          target_label  = "pod"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_container_name"]
+          target_label  = "container"
+        }
+      }
+      loki.source.kubernetes "pods" {
+        targets    = discovery.relabel.pods.output
+        forward_to = [loki.write.default.receiver]
+      }
+
+      // Docker containers (GitLab, Traefik, Runner, Renovate), named by compose service
+      discovery.docker "containers" {
+        host = "unix:///var/run/docker.sock"
+      }
+      discovery.relabel "docker" {
+        targets = []
+        rule {
+          source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+          target_label  = "service"
+        }
+        rule {
+          source_labels = ["__meta_docker_container_name"]
+          regex         = "/(.*)"
+          target_label  = "container"
+        }
+      }
+      loki.source.docker "containers" {
+        host          = "unix:///var/run/docker.sock"
+        targets       = discovery.docker.containers.targets
+        relabel_rules = discovery.relabel.docker.rules
+        labels        = { job = "docker" }
+        forward_to    = [loki.write.default.receiver]
+      }
+
+      // Host services: SSH, fail2ban, WireGuard, the backup service, k3s itself
+      loki.relabel "journal" {
+        forward_to = []
+        rule {
+          source_labels = ["__journal__systemd_unit"]
+          target_label  = "unit"
+        }
+      }
+      loki.source.journal "system" {
+        path          = "/var/log/journal"
+        relabel_rules = loki.relabel.journal.rules
+        labels        = { job = "systemd-journal" }
+        forward_to    = [loki.write.default.receiver]
+      }
+
+  mounts:
+    # /var/log from the host, which includes the systemd journal
+    varlog: true
+    extra:
+      - name: docker-sock
+        mountPath: /var/run/docker.sock
+        readOnly: true
+      - name: machine-id
+        mountPath: /etc/machine-id
+        readOnly: true
+
+  resources:
+    requests:
+      cpu: 20m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
+controller:
+  type: daemonset
+  volumes:
+    extra:
+      - name: docker-sock
+        hostPath:
+          path: /var/run/docker.sock
+          type: Socket
+      - name: machine-id
+        hostPath:
+          path: /etc/machine-id
+          type: File

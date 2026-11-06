@@ -1,0 +1,28 @@
+# Probes each service through its real URL (DNS, Traefik, TLS, app), the same
+# path a user takes. The chart's default http_2xx module is used: 2xx after
+# redirects, IPv4.
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    memory: 64Mi
+
+serviceMonitor:
+  enabled: true
+  defaults:
+    interval: 60s
+    module: http_2xx
+  targets:
+    - name: gitlab
+      url: https://gitlab.home.matthomelab.xyz/users/sign_in
+    - name: argocd
+      url: https://argocd.home.matthomelab.xyz
+    - name: grafana
+      url: https://grafana.home.matthomelab.xyz/api/health
+    - name: homarr
+      url: https://homarr.home.matthomelab.xyz
+    - name: n8n
+      url: https://n8n.home.matthomelab.xyz/healthz
+    - name: traefik
+      url: https://traefik.home.matthomelab.xyz/dashboard/

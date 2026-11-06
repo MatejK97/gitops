@@ -1,0 +1,6 @@
+# Files under secrets/ are encrypted with the age key. Only the values under
+# data/stringData are encrypted; names and structure stay readable in diffs.
+creation_rules:
+  - path_regex: ^secrets/.*\.sops\.yaml$
+    encrypted_regex: ^(data|stringData)$
+    age: age14e2xdxk4jjzz9q7pg8h0dhfwlttpc7w2k4x4vpdf3ahsu8gzkgvs978ccd

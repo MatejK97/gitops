@@ -1,0 +1,22 @@
+# Tells Prometheus to scrape cAdvisor every 30 seconds
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: cadvisor
+  namespace: monitoring
+  labels:
+    app: cadvisor
+spec:
+  selector:
+    matchLabels:
+      app: cadvisor
+  endpoints:
+    - port: http
+      interval: 30s
+      metricRelabelings:
+        # Keep only named Docker containers; drops cAdvisor's root and system
+        # series. (A drop rule with regex "" would match everything: the
+        # operator treats an empty regex as unset, which defaults to "(.*)".)
+        - sourceLabels: [name]
+          regex: ".+"
+          action: keep

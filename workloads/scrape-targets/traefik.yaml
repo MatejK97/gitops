@@ -1,0 +1,14 @@
+# Traefik runs in Docker on the host, outside the cluster, so it's scraped
+# through a static target on the VPN address rather than a ServiceMonitor
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: ScrapeConfig
+metadata:
+  name: traefik
+  namespace: monitoring
+spec:
+  scrapeInterval: 30s
+  staticConfigs:
+    - targets:
+        - 10.10.0.1:8082
+      labels:
+        job: traefik

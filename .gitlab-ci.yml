@@ -1,0 +1,46 @@
+# gitops repo: validation only.
+# ArgoCD deploys from main by itself, so this pipeline never touches the cluster.
+# It catches broken YAML and invalid Kubernetes manifests before they can be merged.
+
+include:
+  - project: homelab/ci-templates
+    ref: main
+    file: security.yml
+trivy-config:
+    extends: .trivy-config
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+stages:
+  - validate
+
+variables:
+  MANIFEST_DIRS: "apps bootstrap workloads secrets"
+
+yaml-lint:
+  stage: validate
+  image: alpine:3.24
+  script:
+    - apk add --no-cache yamllint
+    # relaxed preset: real errors only, no style nitpicks (line length etc.)
+    - yamllint -d relaxed $MANIFEST_DIRS values
+
+kubeconform:
+  stage: validate
+  image:
+    name: ghcr.io/yannh/kubeconform:latest-alpine
+    entrypoint: [""]
+  script:
+    # Core resources use the default schemas; custom resources such as
+    # ArgoCD Applications use the community CRD schema catalog.
+    - >
+      /kubeconform
+      -strict
+      -summary
+      -output text
+      -schema-location default
+      -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
+      $MANIFEST_DIRS

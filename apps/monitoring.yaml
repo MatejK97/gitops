@@ -1,0 +1,32 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: monitoring
+  namespace: argocd
+spec:
+  project: default
+  sources:
+    # The chart comes from the upstream Helm repository...
+    - repoURL: https://prometheus-community.github.io/helm-charts
+      chart: kube-prometheus-stack
+      targetRevision: 92.21.2
+      helm:
+        # Short release name keeps generated resource names under Kubernetes' length limits
+        releaseName: kps
+        valueFiles:
+          - $values/values/kube-prometheus-stack.yaml
+    # ...and its values come from this repository, so they are reviewed in MRs
+    - repoURL: https://gitlab.home.matthomelab.xyz/homelab/gitops.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      # The Prometheus CRDs are too large for client-side apply
+      - ServerSideApply=true

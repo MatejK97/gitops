@@ -1,0 +1,181 @@
+# kube-prometheus-stack values, tuned for a single-node k3s cluster with limited RAM
+
+# k3s runs the control plane inside one process and doesn't expose these
+# components separately, so scraping them would only produce "target down" alerts
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false
+kubeEtcd:
+  enabled: false
+
+defaultRules:
+  rules:
+    etcd: false
+    kubeControllerManager: false
+    kubeProxy: false
+    kubeSchedulerAlerting: false
+    kubeSchedulerRecording: false
+
+prometheus:
+  prometheusSpec:
+    retention: 7d
+    retentionSize: 8GB
+    # Discover ServiceMonitors, rules and scrape configs from any namespace,
+    # not only those labelled for this Helm release
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    scrapeConfigSelectorNilUsesHelmValues: false
+    resources:
+      requests:
+        cpu: 200m
+        memory: 512Mi
+      limits:
+        memory: 1536Mi
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: local-path
+          accessModes:
+            - ReadWriteOnce
+          resources:
+            requests:
+              storage: 10Gi
+
+alertmanager:
+  alertmanagerSpec:
+    # Mounted at /etc/alertmanager/secrets/alertmanager-smtp/
+    secrets:
+      - alertmanager-smtp
+      - alertmanager-deadman
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        memory: 128Mi
+    storage:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: local-path
+          accessModes:
+            - ReadWriteOnce
+          resources:
+            requests:
+              storage: 1Gi
+  config:
+      global:
+        smtp_smarthost: smtp.resend.com:587
+        smtp_from: "Homelab Alerts <alerts@send.matthomelab.xyz>"
+        smtp_auth_username: resend
+        smtp_auth_password_file: /etc/alertmanager/secrets/alertmanager-smtp/password
+        smtp_require_tls: true
+      route:
+        receiver: email
+        group_by: [alertname, job]
+        group_wait: 1m
+        group_interval: 10m
+        # A still-firing alert is re-sent twice a day, not every few minutes
+        repeat_interval: 12h
+        routes:
+          - receiver: deadman
+            matchers:
+              - alertname = "Watchdog"
+            group_wait: 0s
+            group_interval: 1m
+            repeat_interval: 1m
+          - receiver: "null"
+            matchers:
+              - alertname = "InfoInhibitor"
+          # Informational alerts stay visible in Alertmanager but don't email
+          - receiver: "null"
+            matchers:
+              - severity = "info"
+          # The desktop is often off on purpose; Windows alerts use its metrics instead
+          - receiver: "null"
+            matchers:
+              - alertname = "TargetDown"
+              - job = "windows"
+      inhibit_rules:
+        # A critical alert silences the matching warning, so one problem sends one email
+        - source_matchers: [severity = "critical"]
+          target_matchers: [severity = "warning"]
+          equal: [alertname, namespace, instance]
+      receivers:
+        - name: "null"
+        - name: email
+          email_configs:
+            - to: alerts@example.com
+              send_resolved: true
+        - name: deadman
+          webhook_configs:
+            - url_file: /etc/alertmanager/secrets/alertmanager-deadman/url
+              send_resolved: false
+
+grafana:
+  # Admin credentials come from a Secret created in the cluster, not from Git
+  admin:
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
+  # NodePort so the Docker Traefik can reach it on the VPS at :30300
+  service:
+    type: NodePort
+    nodePort: 30300
+  persistence:
+    enabled: true
+    storageClassName: local-path
+    size: 2Gi
+  grafana.ini:
+    server:
+      root_url: https://grafana.home.matthomelab.xyz
+    plugins:
+      preinstall_disalbed: true
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 768Mi
+  # Loki for logs, next to the built-in Prometheus data source
+  additionalDataSources:
+    - name: Loki
+      type: loki
+      uid: loki
+      url: http://loki.monitoring.svc.cluster.local:3100
+      access: proxy
+
+prometheusOperator:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
+kube-state-metrics:
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+
+# Ubuntu VPS metrics: CPU, memory, disk, network, filesystems
+prometheus-node-exporter:
+  extraArgs:
+    # Copied from the chart's defaults (setting extraArgs replaces them)
+    - '--collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run/containerd/.+|var/lib/docker/.+|var/lib/kubelet/.+)($|/)'
+    - '--collector.filesystem.fs-types-exclude=^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|iso9660|mqueue|nsfs|overlay|proc|procfs|pstore|rpc_pipefs|securityfs|selinuxfs|squashfs|sysfs|tracefs|erofs)$'
+    # Picks up *.prom files, e.g. the backup script's last-success timestamp.
+    # The host's / is mounted at /host/root in the node-exporter pod.
+    - --collector.textfile.directory=/host/root/var/lib/node_exporter/textfile
+  resources:
+    requests:
+      cpu: 10m
+      memory: 16Mi
+    limits:
+      memory: 64Mi

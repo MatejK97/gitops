@@ -1,0 +1,93 @@
+# cAdvisor: per-container metrics for the Docker services on the VPS.
+# Kubernetes pods are already covered by the kubelet's built-in cAdvisor,
+# so this one reports Docker containers only.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: cadvisor
+  namespace: monitoring
+  labels:
+    app: cadvisor
+spec:
+  selector:
+    matchLabels:
+      app: cadvisor
+  template:
+    metadata:
+      labels:
+        app: cadvisor
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: cadvisor
+          image: ghcr.io/google/cadvisor:v0.60.6
+          args:
+            - --docker_only=true
+            # Collect every 30s instead of every second: much less CPU and I/O
+            - --housekeeping_interval=30s
+            # Only keep the compose labels, not every container label
+            - --store_container_labels=false
+            - --whitelisted_container_labels=com.docker.compose.project,com.docker.compose.service
+            # Keep CPU, memory, network, disk I/O and OOM events; drop the rest.
+            # "disk" (filesystem usage) is dropped too: it scans container
+            # filesystems and causes a lot of disk I/O.
+            - --disable_metrics=advtcp,cpu_topology,cpuset,disk,hugetlb,memory_numa,percpu,perf_event,process,referenced_memory,resctrl,sched,tcp,udp
+          ports:
+            - name: http
+              containerPort: 8080
+          securityContext:
+            # Needed to read container stats from the host's cgroups and /dev/kmsg
+            privileged: true
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          volumeMounts:
+            - name: rootfs
+              mountPath: /rootfs
+              readOnly: true
+            - name: docker-sock
+              mountPath: /var/run/docker.sock
+              readOnly: true
+            - name: sys
+              mountPath: /sys
+              readOnly: true
+            - name: docker
+              mountPath: /var/lib/docker
+              readOnly: true
+            - name: disk
+              mountPath: /dev/disk
+              readOnly: true
+            - name: containerd-sock
+              mountPath: /run/containerd/containerd.sock
+              readOnly: true
+      volumes:
+        - name: rootfs
+          hostPath:
+            path: /
+        - name: docker-sock
+          hostPath:
+            path: /var/run/docker.sock
+            type: Socket
+        - name: sys
+          hostPath:
+            path: /sys
+        - name: docker
+          hostPath:
+            path: /var/lib/docker
+        - name: disk
+          hostPath:
+            path: /dev/disk
+        - name: containerd-sock
+          hostPath:
+            path: /run/containerd/containerd.sock
+            type: Socket
