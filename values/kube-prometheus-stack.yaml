@@ -167,9 +167,9 @@ kube-state-metrics:
 # Ubuntu VPS metrics: CPU, memory, disk, network, filesystems
 prometheus-node-exporter:
   extraArgs:
-    # Copied from the chart's defaults (setting extraArgs replaces them)
-    - '--collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run/containerd/.+|var/lib/docker/.+|var/lib/kubelet/.+)($|/)'
-    - '--collector.filesystem.fs-types-exclude=^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|iso9660|mqueue|nsfs|overlay|proc|procfs|pstore|rpc_pipefs|securityfs|selinuxfs|squashfs|sysfs|tracefs|erofs)$'
+    # Only additions here: as of chart v92.21 the chart's own defaults (the
+    # filesystem mount-point and fs-type excludes) are added to this list
+    # instead of being replaced by it, and node-exporter refuses repeated flags.
     # Picks up *.prom files, e.g. the backup script's last-success timestamp.
     # The host's / is mounted at /host/root in the node-exporter pod.
     - --collector.textfile.directory=/host/root/var/lib/node_exporter/textfile

@@ -9,7 +9,7 @@ spec:
     # The chart comes from the upstream Helm repository...
     - repoURL: https://prometheus-community.github.io/helm-charts
       chart: kube-prometheus-stack
-      targetRevision: 92.21.2
+      targetRevision: 94.5.0
       helm:
         # Short release name keeps generated resource names under Kubernetes' length limits
         releaseName: kps

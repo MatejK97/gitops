@@ -21,7 +21,7 @@ spec:
       terminationGracePeriodSeconds: 30
       containers:
         - name: cadvisor
-          image: ghcr.io/google/cadvisor:v0.60.6
+          image: ghcr.io/google/cadvisor:v0.61.1
           args:
             - --docker_only=true
             # Collect every 30s instead of every second: much less CPU and I/O
@@ -33,6 +33,11 @@ spec:
             # "disk" (filesystem usage) is dropped too: it scans container
             # filesystems and causes a lot of disk I/O.
             - --disable_metrics=advtcp,cpu_topology,cpuset,disk,hugetlb,memory_numa,percpu,perf_event,process,referenced_memory,resctrl,sched,tcp,udp
+            # Reach the sockets through the /rootfs directory mount: a socket
+            # mounted as a single file goes stale when Docker or containerd
+            # restarts and recreates it
+            - --docker=unix:///rootfs/run/docker.sock
+            - --containerd=/rootfs/run/containerd/containerd.sock
           ports:
             - name: http
               containerPort: 8080
